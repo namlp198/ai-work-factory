@@ -17,6 +17,8 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
+from awf.proc import NO_WINDOW
+
 ROLES = ("all", "control-plane", "worker")
 LOOPBACK = {"127.0.0.1", "localhost", "::1"}
 
@@ -230,7 +232,7 @@ def _check_git() -> Check:
     exe = shutil.which("git")
     if not exe:
         return Check("git", "FAIL", "git not found on PATH")
-    out = subprocess.run([exe, "--version"], capture_output=True, text=True).stdout.strip()
+    out = subprocess.run([exe, "--version"], capture_output=True, text=True, **NO_WINDOW).stdout.strip()
     return Check("git", "OK", out)
 
 
@@ -322,7 +324,7 @@ def tailscale_self(run=None) -> dict | None:
     if not exe:
         return None
     try:
-        out = (run or subprocess.run)([exe, "status", "--json"], capture_output=True, text=True, timeout=10)
+        out = (run or subprocess.run)([exe, "status", "--json"], capture_output=True, text=True, timeout=10, **NO_WINDOW)
         data = json.loads(out.stdout or "{}")
     except (OSError, ValueError, subprocess.SubprocessError):
         return None

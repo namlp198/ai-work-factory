@@ -21,6 +21,7 @@ import zlib
 from dataclasses import dataclass
 from pathlib import Path
 
+from awf.proc import NO_WINDOW
 from awf.tool_sdk.command import GitError, git
 
 HOSTED_SCHEME = "awf-git:"  # repository.url of a hosted project: awf-git:<slug>
@@ -278,7 +279,7 @@ def http_backend(root: Path, path_info: str, method: str, query: str, content_ty
         if os.environ.get(name):
             env[name] = os.environ[name]
     exe = shutil.which("git") or "git"
-    proc = subprocess.run([exe, "http-backend"], input=body, capture_output=True, env=env, timeout=3600)
+    proc = subprocess.run([exe, "http-backend"], input=body, capture_output=True, env=env, timeout=3600, **NO_WINDOW)
     raw = proc.stdout
     head, sep, rest = raw.partition(b"\r\n\r\n")
     if not sep:

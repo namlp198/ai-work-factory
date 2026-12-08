@@ -20,6 +20,7 @@ from awf import githost
 from awf.agent_runtime.providers import key_capabilities
 from awf.logging import get_logger, log_event
 from awf.policy import PolicyConfig, PolicyEngine
+from awf.proc import NO_WINDOW
 from awf.worker_sdk.claude_code import CAPABILITY as CLAUDE_CODE_CAPABILITY
 from awf.worker_sdk.claude_code import auth_mode as claude_code_auth_mode
 from awf.worker_sdk.claude_code import claude_code_bin
@@ -50,7 +51,7 @@ def _probe(argv: list[str], timeout: float = 15) -> str:
     """stdout of a quick tool query, "" when the tool is missing, slow or fails."""
     try:
         done = subprocess.run(argv, capture_output=True, text=True, timeout=timeout,
-                              stdin=subprocess.DEVNULL, encoding="utf-8", errors="replace")
+                              stdin=subprocess.DEVNULL, encoding="utf-8", errors="replace", **NO_WINDOW)
     except (OSError, subprocess.SubprocessError):
         return ""
     return done.stdout if done.returncode == 0 else ""
@@ -91,7 +92,22 @@ def _vswhere() -> str | None:
     return str(path) if path and path.is_file() else None
 
 
-def detect_capabilities() -> list[str]:
+_DETECTED: tuple[float, list[str]] | None = None
+DETECT_TTL_SECONDS = 600  # registration retries (control plane unreachable) reuse the last probe
+
+
+def detect_capabilities(max_age: float = DETECT_TTL_SECONDS) -> list[str]:
+    """What this machine can build or run. Probing starts dotnet and vswhere, so a result younger than `max_age`
+    is reused: a worker retrying its registration every half minute must not start them every time."""
+    global _DETECTED
+    if _DETECTED is not None and time.monotonic() - _DETECTED[0] < max_age:
+        return list(_DETECTED[1])
+    caps = sorted(_probe_capabilities())
+    _DETECTED = (time.monotonic(), caps)
+    return list(caps)
+
+
+def _probe_capabilities() -> set[str]:
     caps = {cap for exe, cap in PROBED_CAPABILITIES.items() if shutil.which(exe)}
     if "dotnet" in caps:
         caps |= dotnet_capabilities(_probe(["dotnet", "--list-sdks"]), _probe(["dotnet", "--list-runtimes"]))
@@ -110,7 +126,7 @@ def detect_capabilities() -> list[str]:
     if vswhere:
         caps |= visual_studio_capabilities(
             _probe([vswhere, "-products", "*", "-requires", "Microsoft.Component.MSBuild", "-format", "json"]))
-    return sorted(caps)
+    return caps
 
 
 # Model API keys on this machine -> llm-<provider> capabilities. Agent jobs run on the worker, so a run routed

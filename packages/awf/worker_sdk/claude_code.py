@@ -28,6 +28,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
+from awf.proc import NO_WINDOW
 from awf.security import redact, sanitized_env
 
 ENGINE = "claude-code"
@@ -233,7 +234,7 @@ def run_engine(argv: list[str], prompt: str, cwd: Path, timeout: int, log: Calla
         proc = subprocess.Popen(argv, cwd=str(cwd), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                 stderr=subprocess.PIPE, env=env if env is not None else engine_env(),
                                 text=True, encoding="utf-8", errors="replace",
-                                start_new_session=sys.platform != "win32")
+                                start_new_session=sys.platform != "win32", **NO_WINDOW)
     except FileNotFoundError:
         return EngineResult(error=f"{name} executable not found: {argv[0]}", retryable=False)
 
@@ -276,7 +277,7 @@ def run_engine(argv: list[str], prompt: str, cwd: Path, timeout: int, log: Calla
 
 def _kill_tree(proc: subprocess.Popen) -> None:
     if sys.platform == "win32":
-        subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True, check=False)
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True, check=False, **NO_WINDOW)
     else:
         try:
             os.killpg(proc.pid, signal.SIGKILL)

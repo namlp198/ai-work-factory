@@ -9,6 +9,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+from awf.proc import NO_WINDOW
 from awf.security import redact, sanitized_env
 
 
@@ -64,6 +65,7 @@ def run_command(argv: list[str], cwd: Path, timeout: int = 600, max_bytes: int =
             env=sanitized_env({"PYTHONDONTWRITEBYTECODE": "1", **(env or {})}),
             stdin=subprocess.DEVNULL,
             shell=False,
+            **NO_WINDOW,
         )
         code, out, err = proc.returncode, proc.stdout, proc.stderr
     except subprocess.TimeoutExpired as exc:

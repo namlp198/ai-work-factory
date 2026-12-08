@@ -106,6 +106,31 @@ def test_an_old_env_gets_the_latest_layout_with_every_value_kept(home, capsys):
     assert "every value kept" in capsys.readouterr().out
 
 
+def test_registration_retries_do_not_start_dotnet_and_vswhere_every_time(monkeypatch):
+    """A Windows worker that could not reach the control plane flashed two console windows every 32 seconds: each
+    registration attempt probed dotnet and vswhere again, from a windowless pythonw."""
+    import subprocess
+    import sys
+
+    from awf.proc import NO_WINDOW
+    from awf.worker_sdk import worker as worker_module
+
+    calls = []
+    monkeypatch.setattr(worker_module, "_DETECTED", None)
+    monkeypatch.setattr(worker_module, "_probe_capabilities", lambda: calls.append(1) or {"git", "dotnet"})
+    assert worker_module.detect_capabilities() == ["dotnet", "git"]
+    assert worker_module.detect_capabilities() == ["dotnet", "git"] and len(calls) == 1  # reused
+    assert worker_module.detect_capabilities(max_age=0) and len(calls) == 2  # older than max_age: probed again
+
+    seen = {}
+    monkeypatch.setattr(subprocess, "run", lambda argv, **kw: seen.update(kw) or subprocess.CompletedProcess(argv, 0, "", ""))
+    worker_module._probe(["dotnet", "--list-sdks"])
+    if sys.platform == "win32":
+        assert seen["creationflags"] & subprocess.CREATE_NO_WINDOW and NO_WINDOW
+    else:
+        assert "creationflags" not in seen and NO_WINDOW == {}
+
+
 def test_lan_bind_requires_tokens(monkeypatch):
     monkeypatch.delenv("AWF_API_EXPOSED_HOST", raising=False)
     monkeypatch.setenv("AWF_API_TOKEN", "")

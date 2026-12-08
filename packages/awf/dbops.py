@@ -15,6 +15,8 @@ from urllib.parse import unquote
 from sqlalchemy import DateTime, Integer, create_engine, func, inspect, select, text
 from sqlalchemy.engine import make_url
 
+from awf.proc import NO_WINDOW
+
 BACKUP_PATTERNS = ("awf-*.db", "awf-*.dump")
 
 
@@ -80,7 +82,7 @@ def backup_postgres(url: str, target_dir: Path, keep: int) -> Path:
     target = target_dir / f"awf-{_stamp()}.dump"
     args, env = libpq_env(url)
     done = subprocess.run([pg_dump, "--format=custom", "--no-owner", "--file", str(target), *args],
-                          env=env, capture_output=True, text=True)
+                          env=env, capture_output=True, text=True, **NO_WINDOW)
     if done.returncode != 0:
         target.unlink(missing_ok=True)
         raise RuntimeError(f"pg_dump failed: {done.stderr.strip()[-1000:]}")
@@ -97,7 +99,7 @@ def restore_postgres(url: str, dump: Path) -> None:
         raise ValueError(f"no backup file at {dump}")
     args, env = libpq_env(url)
     done = subprocess.run([pg_restore, "--clean", "--if-exists", "--no-owner", "--single-transaction", *args,
-                           str(dump)], env=env, capture_output=True, text=True)
+                           str(dump)], env=env, capture_output=True, text=True, **NO_WINDOW)
     if done.returncode != 0:
         raise RuntimeError(f"pg_restore failed: {done.stderr.strip()[-1500:]}")
 
