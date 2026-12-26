@@ -129,7 +129,7 @@ Với Tailscale: tạo tailnet và bật **MagicDNS** + **HTTPS Certificates** t
 | Git | `winget install Git.Git` | `sudo apt install -y git` |
 | Python 3.12 | `winget install Python.Python.3.12` | `sudo apt install -y python3.12 python3.12-venv` |
 | Tailscale (nếu chọn) | cài từ tailscale.com/download, đăng nhập | `curl -fsSL https://tailscale.com/install.sh \| sh && sudo tailscale up` |
-| Lấy source | `git clone <repo-url> D:\src\ai-work-factory` | `git clone <repo-url> ~/ai-work-factory` |
+| Lấy source | `git clone <repo-url> D:\src\ai-workspace\06_Repositories\ndev-repos\ai-work-factory` | `git clone <repo-url> ~/ai-work-factory` |
 
 Chỉ trên worker: cài toolchain của các repo sẽ chạy (dotnet, cmake, node...) và cấu hình credential git để
 worker clone/push được repo (SSH key hoặc Git Credential Manager). Thử `git clone <repo của project>` một lần
@@ -1990,7 +1990,7 @@ bootstrap:
 administrator** (bằng chính tài khoản Windows sẽ chạy worker, tài khoản đó phải là admin), rồi:
 
 ```powershell
-cd D:\src\ai-work-factory
+cd D:\src\ai-workspace\06_Repositories\ndev-repos\ai-work-factory
 .\scripts\install-task.ps1 -AtStartup
 ```
 

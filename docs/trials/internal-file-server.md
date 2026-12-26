@@ -66,7 +66,7 @@ Không có `bin/`/`obj/` nào bị commit.
    `FileServer__AdminPassword` (sau thay đổi này, thiếu mật khẩu = tắt xoá file, không còn fallback `change-me`).
    Mật khẩu cũ vẫn nằm trong lịch sử git → coi như đã lộ.
 2. Thêm `.gitignore` cho `bin/`, `obj/`, `artifacts/` (hiện là untracked).
-3. Nếu muốn dùng thay đổi: `git fetch D:/src/ai-work-factory/var/trial/InternalFileServer.git awf/run-0af3d47f`
+3. Nếu muốn dùng thay đổi: `git fetch D:/src/ai-workspace/06_Repositories/ndev-repos/ai-work-factory/var/trial/InternalFileServer.git awf/run-0af3d47f`
    rồi review như một PR bình thường.
 4. Chạy lại với Claude thật (đặt `ANTHROPIC_API_KEY` trên worker, bỏ `AWF_MODEL_PROVIDER=scripted`) để
    đánh giá chất lượng agent trên cùng objective.
