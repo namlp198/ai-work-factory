@@ -71,7 +71,9 @@ def platform(tmp_path, monkeypatch):
     )
     p = Platform.build(settings)
     p.db.create_all()
-    return p
+    yield p
+    # Close the pool: otherwise every test leaves its connections open and PostgreSQL runs out ("too many clients").
+    p.db.engine.dispose()
 
 
 @pytest.fixture
