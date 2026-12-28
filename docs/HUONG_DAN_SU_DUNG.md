@@ -129,7 +129,7 @@ Với Tailscale: tạo tailnet và bật **MagicDNS** + **HTTPS Certificates** t
 | Git | `winget install Git.Git` | `sudo apt install -y git` |
 | Python 3.12 | `winget install Python.Python.3.12` | `sudo apt install -y python3.12 python3.12-venv` |
 | Tailscale (nếu chọn) | cài từ tailscale.com/download, đăng nhập | `curl -fsSL https://tailscale.com/install.sh \| sh && sudo tailscale up` |
-| Lấy source | `git clone <repo-url> D:\src\ai-work-factory` | `git clone <repo-url> ~/ai-work-factory` |
+| Lấy source | `git clone <repo-url> D:\src\ai-workspace\06_Repositories\ndev-repos\ai-work-factory` | `git clone <repo-url> ~/ai-work-factory` |
 
 Chỉ trên worker: cài toolchain của các repo sẽ chạy (dotnet, cmake, node...) và cấu hình credential git để
 worker clone/push được repo (SSH key hoặc Git Credential Manager). Thử `git clone <repo của project>` một lần
@@ -219,8 +219,13 @@ Khởi động lại một máy để xác nhận: worker phải tự **online**
 ### Thêm worker sau này / cập nhật
 
 - Thêm worker: lặp lại Bước 1 và Bước 3 trên máy mới với cùng lệnh ở 2.3.
-- Cập nhật: `git pull` → bootstrap (không cần tham số; `.env` được giữ) → khởi động lại `awf`. Máy trung tâm
-  trước, worker sau (mục 21, "Cập nhật mọi máy").
+- Cập nhật: `git pull` → bootstrap (không cần tham số) → khởi động lại `awf`. Máy trung tâm trước, worker sau
+  (mục 21, "Cập nhật mọi máy").
+- `.env` có sẵn **giữ nguyên mọi giá trị**, nhưng được đưa về bố cục mới nhất của `.env.example`: các mục mới hiện
+  ra dưới dạng dòng comment (`# AWF_MIRROR_TOKEN=`), nên `.env` của máy cũ và máy mới trông giống nhau. Bản cũ được
+  lưu thành `.env.bak-<thời điểm>`. Chỉ làm bước này, không cài lại gì: `awf env upgrade`.
+- Truyền `--control-url` / `--registration-token` khi chạy lại bootstrap thì các giá trị đó được ghi vào `.env`
+  có sẵn.
 
 ## 4. Chạy demo trong 1 phút
 
@@ -242,6 +247,149 @@ Trong demo, Code Reviewer cố ý yêu cầu sửa ở vòng 1 (`check_health(No
 development/verification/review chạy lại với `iteration 2`, rồi QA và delivery.
 
 ## 5. Đưa một repo thật vào factory (từng bước)
+
+**Cách khuyến nghị: repo chung trên máy trung tâm** (mục 5a ngay dưới). PC của bạn và mọi worker dùng chung một
+repo như một team. Các bước 1–6 phía sau là cách cũ: dùng repo ở nơi khác (GitHub, server git, thư mục), và vẫn
+dùng được.
+
+### 5a. Repo chung trên máy trung tâm (làm việc như một team)
+
+Máy trung tâm giữ một **bare repo** cho mỗi project, phục vụ git qua HTTPS, cùng địa chỉ với dashboard
+(`https://<máy trung tâm>/git/<project>.git`). PC của bạn thêm repo đó làm remote `factory`. Worker ở mọi máy
+clone từ đó và đẩy nhánh của chúng lên đó (ADR-016, ADR-017).
+
+**Hai nhánh chính** (mặc định cho project mới):
+
+| Nhánh | Ý nghĩa | Đổi khi nào |
+|---|---|---|
+| `develop` (nhánh chính của run, *base branch*) | Nơi run làm việc | Sau khi bạn duyệt `approve_merge` của một run |
+| `main` (nhánh release) | Code đã hoàn thành thật sự | Chỉ khi bạn bấm **Release develop → main** |
+
+| Ai | Được làm gì |
+|---|---|
+| Bạn (PC) | fetch, pull, push mọi nhánh, kể cả `main` và `develop` |
+| Worker | chỉ ghi nhánh `awf/*`. Chỉ ghi `develop` trong **job merge**, sau khi bạn duyệt `approve_merge`. Không bao giờ ghi `main` |
+
+**Tạo project:**
+
+1. Dashboard → **Projects → New project** → **Repository** = *Repo mới trên máy trung tâm* (hoặc *Chép vào máy
+   trung tâm từ một URL hoặc đường dẫn*: bản sao có sẵn toàn bộ nhánh, kể cả `main`). Giữ dấu chọn *Run làm việc
+   trên develop; main chỉ đổi khi bạn release*.
+2. Mở trang project, mục **Git remote**: ở đó có URL remote, token đăng nhập (nút *Hiện* / *Sao chép*) và lệnh.
+3. Trong repo trên PC của bạn, làm một lần:
+   ```powershell
+   git remote add factory https://<máy trung tâm>/git/<project>.git
+   git push factory main
+   ```
+   Lần đầu git hỏi đăng nhập: **tên người dùng tuỳ ý**, **mật khẩu là token** ở mục Git remote. Credential
+   Manager của Git for Windows lưu lại, nên không phải nhập lại. Token là `AWF_GIT_TOKEN` trong `.env` của máy
+   trung tâm; nếu không đặt, máy trung tâm tự sinh một token và lưu trong `var/git/.token`.
+4. Run chỉ bắt đầu được sau lần push `main` đầu tiên. Trước đó, nút Start báo "push your code first". Nếu chưa có
+   `develop`, run đầu tiên tự tạo `develop` từ `main`.
+
+**Project cũ (repo ở GitHub hay thư mục):** không cần tạo lại. Mở trang project, mục **Repo chung** → **Chuyển lên
+máy trung tâm**. Máy trung tâm chép repo từ URL cũ (để trống ô này nếu muốn tạo repo trống rồi push từ PC). Các
+cài đặt khác giữ nguyên. Các mặc định mới (engine, phạm vi engine, độ khó) sửa ở mục **Chạy ở đâu**; build, test
+và ngân sách sửa ở mục **Cài đặt**. Run đã chạy vẫn giữ cấu hình lúc nó bắt đầu.
+
+**Project đang dùng một nhánh `main` (tạo trước 29/10/2026):** mở **Cài đặt**, đặt *Nhánh chính (base)* =
+`develop` và *Nhánh release* = `main`, rồi **Lưu cài đặt**. Run tiếp theo tự tạo `develop` từ `main`.
+
+**Tạo lại project trùng tên:** project đã có run thì chỉ **lưu trữ** được, không xoá được (để giữ lịch sử), và nó
+vẫn giữ slug. Project mới cùng tên sẽ nhận slug kế tiếp (`internal-file-server-2`). Muốn dùng lại chính project
+cũ: mở danh sách *Đã lưu trữ* ở trang Projects → **Khôi phục**, rồi sửa cài đặt.
+
+**Một run diễn ra thế nào:**
+
+- Mỗi task viết code làm việc trên nhánh `awf/tasks/<run>/<task>`. Xong việc, nó được **rebase** lên nhánh tích
+  hợp `awf/run-<id>`, rồi nhánh tích hợp được fast-forward. Lịch sử thẳng, không có commit merge.
+- Bước *Prepare pull request*: nếu trong lúc run chạy bạn đã push gì lên `develop`, nhánh tích hợp được **rebase
+  lên `develop` mới nhất**, rồi platform build và test lại. `main` không liên quan tới run.
+- Bạn duyệt **approve_merge**, stage *Merge into the base branch* fast-forward `develop` tới nhánh tích hợp. Không
+  bao giờ có force push. Nếu `develop` lại vừa đổi, nhánh tích hợp được rebase thêm một lần nữa trước khi merge.
+- Sau đó, trên PC: `git pull factory develop`.
+
+**Dọn nhánh (tự động):**
+
+| Nhánh | Bị xoá khi |
+|---|---|
+| `awf/tasks/<run>/…` | Ngay sau khi task đã gộp vào nhánh run. Nhánh của task gặp conflict được giữ tới khi conflict được giải |
+| `awf/run-<id>` | Ngay sau khi đã merge vào `develop` |
+| `awf/run-<id>` của run fail, bị huỷ, hoặc chưa merge | Sau 14 ngày (`AWF_STALE_BRANCH_DAYS`), để bạn kịp xem lại. Nhánh không có commit riêng thì xoá ngay |
+
+Máy trung tâm kiểm tra mỗi 2 phút và mỗi khi một run kết thúc. Trên PC, dùng `git fetch --prune factory` để bỏ các
+nhánh đã xoá. Repo ở GitHub (không phải repo chung): worker vẫn xoá nhánh task, nhưng nhánh run được giữ lại vì
+nó là nhánh nguồn của pull request.
+
+**Release develop → main** (khi đã hoàn thành thật sự):
+
+1. Trang project, mục **Git remote** → **Release develop → main**: danh sách commit sắp lên `main`, và cho biết
+   đó là fast-forward hay merge commit.
+2. Tuỳ chọn: nhập **tag** (ví dụ `v1.2.0`), rồi bấm nút và xác nhận.
+3. Nếu `main` có hotfix riêng, máy trung tâm tạo một merge commit, *nếu không có conflict*. Có conflict thì không
+   gì thay đổi; dashboard in lệnh để bạn merge trên PC (`git switch main`, `git merge factory/develop`,
+   `git push factory main`).
+4. Mirror được đẩy ngay sau đó. Trên PC: `git pull factory main`.
+
+**Mirror lên GitHub** (để code không chỉ nằm trên máy trung tâm):
+
+1. Tạo repo trống trên GitHub (không có README).
+2. Tạo **fine-grained token**: GitHub → *Settings → Developer settings → Personal access tokens → Fine-grained
+   tokens → Generate new token*. Chọn *Only select repositories* (các repo cần mirror), mục *Repository
+   permissions → Contents: Read and write*. Đặt hạn sử dụng, rồi sao chép token.
+3. Trên **máy trung tâm**, thêm vào `.env`: `AWF_MIRROR_TOKEN=github_pat_...`, rồi khởi động lại. Token chỉ nằm
+   trên máy trung tâm, và chỉ được gửi tới đúng URL mirror dưới dạng header: không nằm trong URL, log hay
+   dashboard.
+4. Trang project, mục **Mirror (GitHub)**: nhập `https://github.com/<bạn>/<repo>.git` → **Lưu**. Lần đẩy đầu
+   tiên chạy ngay.
+5. Từ đó, mỗi lần `main`, `develop` hoặc một tag đổi (run merge, Release, hay bạn push từ PC), máy trung tâm đẩy
+   lên GitHub. Nhánh `awf/*` không lên GitHub. Không bao giờ force: nếu ai đó push thẳng lên GitHub làm hai bên
+   khác nhau, mirror báo lỗi trên dashboard và cứ 5 phút thử lại. Hãy đưa commit đó vào repo chung
+   (`git pull` từ GitHub trên PC rồi `git push factory`).
+6. Muốn dùng SSH thay token: URL `git@github.com:<bạn>/<repo>.git`, và thêm khoá SSH của máy trung tâm làm
+   *deploy key* (có quyền ghi) cho repo đó.
+
+**Repo tham khảo (chỉ đọc):** mục **Cài đặt → Repo tham khảo**, mỗi dòng `tên | URL | nhánh`, ví dụ:
+
+```text
+ui-kit | awf-git:ui-kit | feature/grid
+old-api | | release/1.0
+```
+
+`awf-git:<project>` là một repo khác trên máy trung tâm; để trống URL là chính repo này (một nhánh khác). Worker
+clone nông vào `.awf-refs/<tên>/`, không kèm `.git`. Agent đọc được như file thường (công cụ `fs.read` hoặc
+engine), không ghi được (`fs.write` bị từ chối), và platform không bao giờ commit thư mục này. Trong objective, có
+thể viết: "làm giống `.awf-refs/ui-kit`".
+
+**Ảnh chụp màn hình và báo cáo của test:** mục **Cài đặt → File test cần giữ**, ví dụ
+`TestResults/**/*.png, playwright-report/**/*.html, **/*.trx`.
+
+- Sau mỗi job có chạy test, worker gom các file khớp mẫu mà test vừa tạo: tối đa 20 file, mỗi file 2 MB, tổng
+  10 MB. File văn bản (báo cáo) được che secret trước khi gửi.
+- Mỗi file thành một artifact: `test_screenshot` (ảnh) hoặc `test_report`. Trang run hiện ảnh dạng lưới; bấm vào để
+  xem cỡ lớn.
+- Reviewer và QA nhận ảnh trong `.awf-artifacts/` của workspace (không commit). Engine như Claude Code mở và xem
+  được ảnh. Runtime native chỉ thấy tên file.
+
+**Khi có conflict:**
+
+1. Git không tự rebase được, nên platform tạo task **Resolve conflict** cho Developer (cùng engine và model của
+   run). Workspace của task chứa sẵn hai phía dưới dạng một squash merge, kèm dấu conflict.
+2. Agent sửa xong thì platform kiểm tra không còn dấu `<<<<<<<` / `=======` / `>>>>>>>`, build, test, commit, rồi
+   đẩy lên nhánh tích hợp. Trên trang run, task này có tên "Resolve conflict: … onto …".
+3. Agent không giải được (hết lượt thử) thì run **dừng chờ bạn**, với yêu cầu duyệt **resolve_conflict**. Yêu cầu
+   này liệt kê các file conflict và lệnh để bạn tự giải trên PC (có nút Sao chép). Giải xong và push thì bấm
+   **Approve**, run chạy tiếp. **Reject** thì run fail.
+4. Trên 6 lần conflict trong một run: run dừng, vì có thể các task đang chồng chéo nhau. Hãy xem lại kế hoạch.
+
+**Xem việc của một run trên PC:** `git fetch factory`, rồi `git switch -c review factory/awf/run-<id>` (trong lúc
+run chạy; sau khi merge, nhánh run đã bị xoá và công việc nằm trên `develop`). Không nên commit lên các nhánh
+`awf/*` trong lúc run còn chạy, vì platform rebase chúng.
+
+**Sao lưu:** `awf db backup` sao lưu cả các repo này, mỗi repo một file `var/backups/git-<project>-*.bundle`.
+Khôi phục bằng `git clone --bare <file .bundle> var/git/<project>.git`. Mirror trên GitHub là bản thứ hai, ở nơi
+khác: mất máy trung tâm, bạn vẫn có `main`, `develop` và các tag. Muốn dựng lại repo chung từ GitHub: tạo project
+mới với *Chép vào máy trung tâm từ một URL* = URL GitHub.
 
 Ví dụ thực tế: `D:\src\ai-workspace\06_Repositories\InternalFileServer` (.NET 8). Báo cáo đầy đủ của lần
 chạy thử: [`docs/trials/internal-file-server.md`](trials/internal-file-server.md).
@@ -356,19 +504,21 @@ Factory dùng model theo **hai tầng**:
 
 1. **API của nhà cung cấp, cho mọi agent.** Mỗi run chọn một nhà cung cấp, và **mọi** agent của run đó gọi API
    của nhà cung cấp ấy, không riêng coding: analyst, architect, planner, developer, test engineer, reviewer, QA,
-   cùng các role của workflow content (researcher, strategist, copywriter, reviewer, editor, SEO). Tầng này **luôn
-   cần API key** của nhà cung cấp, đặt trên máy worker.
-2. **Engine viết code, chỉ cho stage development (tuỳ chọn).** Một CLI coding agent chạy headless trên worker
-   (Claude Code, Codex, Antigravity...) sửa code thay cho runtime native. Platform vẫn tự chạy build/test, Critic
-   chấm trên kết quả đó, và platform tự commit.
+   cùng các role của workflow content (researcher, strategist, copywriter, reviewer, editor, SEO). Tầng này **cần
+   API key** của nhà cung cấp, đặt trên máy worker.
+2. **Engine (tuỳ chọn).** Một CLI coding agent chạy headless trên worker (Claude Code, Codex, Antigravity...).
+   Mặc định nó chỉ làm stage development (sửa code thay cho runtime native). Đặt **Engine dùng cho = Mọi role**
+   (`engine_scope: all`) thì nó làm **mọi role** của run, và cả run có thể chạy bằng **gói thuê bao** (Claude
+   Pro/Max, Google AI Pro) thay cho API key: xem "Chạy cả run bằng gói Pro" ở dưới. Platform vẫn tự chạy
+   build/test, Critic chấm trên kết quả đó, và platform tự commit.
 
 ### Bảng tổng hợp (tháng 10/2026)
 
 | Nhà cung cấp | `llm` | API key trên worker | Lấy key ở | Engine viết code | Engine dùng gói thuê bao? |
 |---|---|---|---|---|---|
-| Claude (Anthropic) | `anthropic` (mặc định) | `ANTHROPIC_API_KEY` | platform.claude.com | **Claude Code** (`claude-code`) | Không: chỉ API key |
+| Claude (Anthropic) | `anthropic` (mặc định) | `ANTHROPIC_API_KEY` | platform.claude.com | **Claude Code** (`claude-code`) | **Có** (`AWF_CLAUDE_CODE_AUTH=login`): đăng nhập Claude Pro/Max một lần; hoặc API key |
 | Gemini (Google) | `google` | `GEMINI_API_KEY` | aistudio.google.com | **Antigravity CLI** (`antigravity`) | **Có**: đăng nhập Google một lần, dùng quota gói Google AI Pro/Ultra; hoặc API key |
-| ChatGPT (OpenAI) | `openai` | `OPENAI_API_KEY` | platform.openai.com | **Codex** (`codex`) | Không: chỉ API key |
+| ChatGPT (OpenAI) | `openai` | `OPENAI_API_KEY` | platform.openai.com | **Codex** (`codex`) | **Có** (`AWF_CODEX_AUTH=login`): `codex login` bằng tài khoản ChatGPT Plus/Pro; hoặc API key |
 | Qwen (Alibaba) | `qwen` | `DASHSCOPE_API_KEY` | modelstudio.console.alibabacloud.com | **Qwen Code** (`qwen-code`) | Không: chỉ API key |
 | Kimi (Moonshot AI) | `kimi` | `MOONSHOT_API_KEY` | platform.kimi.ai | **Kimi Code** (`kimi-code`) | Đăng nhập Kimi Code bằng API key (`/login`) một lần |
 | DeepSeek | `deepseek` | `DEEPSEEK_API_KEY` | platform.deepseek.com | **DeepSeek Harness** (`deepseek-harness`) | Không: chỉ API key |
@@ -387,18 +537,81 @@ coding agent. Factory chạy bản **CLI** headless của nó: `agy -p`. Gói **
 - **không** dùng được cho **tầng API** (các role khác chạy trên Gemini): tầng này cần `GEMINI_API_KEY` từ AI Studio,
   tính tiền riêng (hoặc gói miễn phí giới hạn, chỉ model Flash).
 
-Cách phối hợp hợp lý khi có gói Google AI Pro: chạy run với `llm` là nhà cung cấp bạn có API key (ví dụ Claude),
-và đặt **Coding engine = Antigravity**. Stage development khi đó dùng quota Gemini Pro; các role khác dùng API key.
+Hai cách dùng gói Google AI Pro: (1) chạy run với `llm` là nhà cung cấp bạn có API key (ví dụ Claude), đặt
+**Coding engine = Antigravity**: stage development dùng quota Gemini Pro, các role khác dùng API key; hoặc (2) đặt
+thêm **Engine dùng cho = Mọi role**: cả run dùng quota gói, không cần API key nào (mục kế tiếp).
 
-Mặc định `config/model-routing.yaml` định tuyến theo model class:
+### Chạy cả run bằng gói Pro (engine cho mọi role)
 
-| Class | Model | Dùng cho |
+Gói thuê bao (Claude Pro/Max, Google AI Pro/Ultra) **không** trả tiền cho API key: hai bên tính tiền riêng, kể cả
+khi cùng email. Nhưng CLI của hãng (Claude Code, Antigravity) đăng nhập được bằng tài khoản gói. Bật **engine
+cho mọi role** thì factory giao mọi role của run cho CLI đó, nên cả run chạy bằng gói (ADR-014):
+
+| Bước | Claude Pro/Max | Google AI Pro/Ultra |
 |---|---|---|
-| FAST | `claude-haiku-4-5` | việc cơ học (log summarization, refactor nhỏ) |
-| BALANCED | `claude-sonnet-5-5` (effort medium) | analyst, test engineer, QA |
-| REASONING | `claude-opus-5-5` (effort high) | architect, planner, code reviewer |
-| CODE_SPECIALIST | `claude-opus-5-5` (effort high) | developer |
-| LOCAL_PRIVATE | (chưa có) | project `restricted` → fail an toàn |
+| 1. Cài CLI trên worker | Claude Code (`claude`) | Antigravity CLI (`agy`) |
+| 2. Đăng nhập một lần, bằng đúng tài khoản hệ điều hành chạy worker | chạy `claude`, chọn đăng nhập bằng tài khoản Claude | chạy `agy`, đăng nhập Google |
+| 3. `.env` của worker | `AWF_CLAUDE_CODE_AUTH=login` (bắt buộc nếu `.env` có `ANTHROPIC_API_KEY`, kể cả key hết credit) | không cần gì thêm |
+| 4. Khởi động lại worker | trang **Workers** thấy capability `claude-code` | thấy `antigravity` |
+| 5. Bắt đầu run | **Coding engine** = Claude Code, **Engine dùng cho** = Mọi role | **Coding engine** = Antigravity, **Engine dùng cho** = Mọi role |
+
+API: `"coding_engine": "claude-code", "engine_scope": "all"`. Mặc định cho project: trang project → **Engine mặc
+định dùng cho**, hoặc `labels.engine_scope = "all"`. Run khi đó **không cần API key nào**: nó chỉ đòi máy có
+capability của engine.
+
+Khác với runtime native:
+
+- Role chỉ đọc (analyst, architect, planner, reviewer, QA) không được sửa file. Với Claude Code, các tool Edit và
+  Write bị gỡ hẳn; với engine khác, đây là quy tắc trong prompt, và file bị đổi sẽ bị huỷ.
+- Role cần trả **quyết định** (reviewer: APPROVE/CHANGES_REQUIRED) hoặc nhiều output (architect) kết thúc bằng
+  một khối JSON `awf-result`. Platform kiểm tra khối đó theo contract, giống `submit_result` của runtime native.
+  Sai thì engine được làm lại **một lần** với danh sách lỗi; sai tiếp thì job fail (`engine result rejected`).
+- Mỗi role là một lần chạy CLI riêng. Run chậm hơn runtime native, và mỗi role tốn vài lượt của gói.
+- Chi phí ghi là `0` (`billing: subscription`): gói đã trả. Ngân sách `budget_usd` không bị trừ.
+- Gói có giới hạn theo khung giờ (Claude Pro: theo phiên 5 giờ; Google AI Pro: theo chu kỳ của gói). Hết lượt thì
+  job fail với lỗi của CLI. Chờ gói hồi rồi chạy lại.
+- Model: Claude Code dùng model của route (ví dụ `claude-opus-5-5` cho architect). Nếu gói không có model đó, đặt
+  `AWF_CLAUDE_CODE_MODEL=sonnet` trên worker. Antigravity tự chọn model, trừ khi đặt `AWF_ANTIGRAVITY_MODEL`.
+- Trong chế độ `login`, Claude Code không đọc settings, quyền và MCP server của tài khoản bạn trên máy worker
+  (`--setting-sources local`, `--strict-mcp-config`), nên các quyền bạn tự cấp cho Claude Code không áp vào job.
+
+### Model và effort cho từng role (ADR-015)
+
+Nguyên tắc: model mạnh chỉ dùng cho **kiến trúc và lập kế hoạch**, ở effort medium. Viết code, test, review, QA
+dùng model cân bằng. Effort high hoặc xhigh chỉ dùng cho việc khó, và **luôn chờ bạn duyệt** trước.
+
+| Role | Class | Bình thường | Khó | Rất khó |
+|---|---|---|---|---|
+| architect, planner | REASONING | `claude-opus-5-5` medium | Opus high | Opus xhigh |
+| developer | CODE_SPECIALIST | `claude-sonnet-5-5` medium | Sonnet high | Opus high |
+| code reviewer, analyst, QA, test engineer | BALANCED | `claude-sonnet-5-5` medium | Sonnet high | Opus high |
+| việc cơ học (tóm tắt log, refactor nhỏ) | FAST | `claude-haiku-4-5` | | |
+| project `restricted` | LOCAL_PRIVATE | (chưa có model) → fail an toàn | | |
+
+Với Gemini: architect `gemini-4-argon` medium, developer và các role khác `gemini-3.8-flash` medium. Effort của
+Gemini dừng ở high. Với ChatGPT: `gpt-6.1-sol`, medium cho architect và developer, low cho các role khác.
+
+**Độ khó** của một run (dashboard → *Complexity*, API `"complexity"`, mặc định cho project ở *Where it runs*):
+
+- *Bình thường* (mặc định): như cột "Bình thường". Hợp với hầu hết việc.
+- *Khó*: mọi role tăng effort một nấc.
+- *Rất khó*: các role thường chuyển sang model mạnh (Opus), architect và planner lên xhigh.
+- Một task bị trả về (reviewer, Critic hoặc bạn yêu cầu sửa, hoặc fix loop) tự leo **một mức** ở lần chạy sau.
+  Lỗi hạ tầng (timeout, mất worker) không làm leo mức.
+
+**Duyệt effort cao.** Trước khi một task chạy với effort `high` hoặc `xhigh`, dù model nào hay role nào, run tạo
+một yêu cầu duyệt **`approve_effort`** (trang **Approvals**, Telegram...). Yêu cầu ghi rõ task, role, model, effort
+và lý do (ví dụ "hard (fix loop 2); effort medium -> high"). Task đứng ở `APPROVAL_REQUIRED` cho tới khi bạn trả lời:
+
+- **Approve:** task chạy đúng model và effort đó.
+- **Reject:** task vẫn chạy, ở effort cao nhất không cần duyệt (medium). Run không bị dừng.
+- Mỗi tổ hợp model + effort chỉ hỏi một lần cho mỗi task. Nếu sau đó task leo lên effort cao hơn, bạn được hỏi lại.
+
+Danh sách effort cần duyệt nằm ở `escalation.approval_required` trong `config/model-routing.yaml`. Antigravity,
+Qwen Code, Kimi Code, DeepSeek Harness và MiniMax Code tự chọn mức suy luận, nên không có effort để duyệt.
+
+**Xem task đang chạy model gì:** trang run → bảng task → cột **Model · effort** (di chuột để xem lý do định tuyến).
+Chi tiết từng lần chạy: bấm vào task → *Agent run* → model, class, lý do định tuyến.
 
 ### Lấy API key và đặt vào worker
 
@@ -414,7 +627,8 @@ worker 'DESKTOP-...' does not meet platform windows, capabilities [git, llm-anth
 ```
 
 Nghĩa là máy đó chưa có API key của Claude. Đây là key của **Claude API**, không phải tài khoản app Claude hay
-gói Claude Pro/Max: gói thuê bao không dùng được cho factory.
+gói Claude Pro/Max: gói thuê bao không trả tiền cho API key. Muốn chạy bằng gói, xem "Chạy cả run bằng gói Pro" ở
+trên.
 
 **Claude (Anthropic):**
 
@@ -606,7 +820,8 @@ Có bảy engine, mỗi nhà cung cấp một engine:
 | `minimax-code` | MiniMax | `mcode` | `npm i -g @minimax-ai/code` | `mcode login`, hoặc API key lưu bằng `mcode provider set-minimax-key` | Lỏng: `--permission full` |
 
 Bật engine giống nhau cho mọi engine: dashboard → **Coding engine**, API `"coding_engine": "<engine>"`, hoặc
-`labels.coding_engine` cho project. Engine chỉ áp cho stage development, và luôn đi kèm model của nhà cung cấp
+`labels.coding_engine` cho project. Mặc định engine chỉ áp cho stage development (**Engine dùng cho = Mọi role**
+thì áp cho mọi role, xem "Chạy cả run bằng gói Pro"), và luôn đi kèm model của nhà cung cấp
 của nó (một run Claude bật engine Antigravity vẫn develop bằng Gemini). Project `restricted` và chế độ `scripted`
 luôn dùng runtime native.
 
@@ -615,6 +830,82 @@ trên kết quả đó; worker tự commit. Engine tự commit thì job fail (`E
 đã gỡ token của máy (`AWF_*`...), chỉ còn key của chính engine.
 
 #### Claude Code (`coding_engine: claude-code`)
+
+#### Cài engine trên worker: từng bước
+
+Làm trên **từng máy worker** sẽ chạy engine, bằng **đúng tài khoản hệ điều hành chạy worker**. Worker chạy dưới
+dạng Scheduled Task hay systemd thì đăng nhập CLI bằng chính user đó: CLI lưu phiên đăng nhập trong thư mục của
+user, và worker chạy bằng user khác sẽ không thấy phiên đó.
+
+**Các bước chung cho mọi engine:**
+
+1. Cài CLI (bảng dưới). Mở **cửa sổ lệnh mới** để PATH có lệnh vừa cài, rồi kiểm tra bằng `<lệnh> --version`.
+2. Đăng nhập (gói thuê bao) hoặc đặt API key (bảng dưới).
+3. Trong `.env` của worker: đặt `AWF_<ENGINE>_BIN=<đường dẫn đầy đủ tới lệnh>`. Không bắt buộc, nhưng **nên làm**,
+   vì worker chạy dưới dạng dịch vụ thường giữ PATH cũ. Xem đường dẫn bằng `where <lệnh>` (Windows) hoặc
+   `which <lệnh>` (Linux). Trên Windows, lệnh cài bằng npm là file `.cmd` trong `%APPDATA%\npm`.
+4. Khởi động lại worker (`.\scripts\install-task.ps1 -Restart`, `sudo systemctl restart awf`, hoặc dừng và chạy lại
+   `awf start`).
+5. Dashboard → **Workers**: máy phải có capability của engine. Không thấy thì chạy `awf doctor` trên máy đó.
+6. Chạy thử: project → **Coding engine** = engine đó, **Engine dùng cho** = *Chỉ viết code* (thử nhanh) hoặc
+   *Mọi role* (cả run qua engine, dùng gói thuê bao).
+
+| Engine | Cài (Windows PowerShell / Linux) | Đăng nhập hoặc key | `.env` của worker | Capability |
+|---|---|---|---|---|
+| **Claude Code** | `irm https://claude.ai/install.ps1 \| iex` / `curl -fsSL https://claude.ai/install.sh \| bash` | Gói Claude Pro/Max: chạy `claude`, chọn đăng nhập bằng tài khoản Claude, xong gõ `/exit`. API key: `ANTHROPIC_API_KEY` | `AWF_CLAUDE_CODE_AUTH=login` (gói) hoặc `api-key`; `AWF_CLAUDE_CODE_BIN=C:\Users\<user>\.local\bin\claude.exe`; tuỳ chọn `AWF_CLAUDE_CODE_MODEL=sonnet` | `claude-code` (+ `claude-code-login`) |
+| **Codex** (ChatGPT) | Cài Node.js LTS, rồi `npm i -g @openai/codex` | Gói ChatGPT Plus/Pro: `codex login`, đăng nhập bằng tài khoản ChatGPT trong trình duyệt. API key: `OPENAI_API_KEY` | `AWF_CODEX_AUTH=login` (gói) hoặc `api-key`; `AWF_CODEX_BIN=%APPDATA%\npm\codex.cmd` | `codex` (+ `codex-login`) |
+| **Antigravity** (Gemini) | Bộ cài Antigravity CLI ở antigravity.google/docs/getting-started (lệnh `agy`) | Gói Google AI Pro/Ultra: chạy `agy`, đăng nhập bằng tài khoản Google. Hoặc API key Gemini | `AWF_ANTIGRAVITY_BIN=<đường dẫn agy>`; tuỳ chọn `AWF_ANTIGRAVITY_MODEL` | `antigravity` |
+| **Qwen Code** | Node.js 20+, rồi `npm i -g @qwen-code/qwen-code` (lệnh `qwen`) | API key DashScope (Model Studio): `DASHSCOPE_API_KEY` | `AWF_QWEN_CODE_BIN`; tuỳ chọn `AWF_QWEN_CODE_SANDBOX=1` (cần Docker/Podman) | `qwen-code`, `llm-qwen` |
+| **Kimi Code** | Bộ cài ở code.kimi.com (lệnh `kimi`) | Chạy `kimi`, gõ `/login`, dán API key Kimi (platform.kimi.ai) | `AWF_KIMI_CODE_BIN`; tuỳ chọn `AWF_KIMI_CODE_MODEL` | `kimi-code` |
+| **DeepSeek Harness** | Node.js 20+, rồi `npm i -g @deepseek-ai/dsh` (lệnh `dsh`) | `DEEPSEEK_API_KEY` (platform.deepseek.com) | `AWF_DEEPSEEK_HARNESS_BIN` | `deepseek-harness`, `llm-deepseek` |
+| **MiniMax Code** | Node.js 22.19+, rồi `npm i -g @minimax-ai/code` (lệnh `mcode`) | `mcode login --region global`, hoặc key qua `mcode provider set-minimax-key` | `AWF_MINIMAX_CODE_BIN`; tuỳ chọn `AWF_MINIMAX_CODE_MODEL` | `minimax-code` |
+
+**Claude Code (Windows), chi tiết:**
+
+1. PowerShell (không cần quyền admin): `irm https://claude.ai/install.ps1 | iex`. Bộ cài đặt `claude.exe` vào
+   `C:\Users\<user>\.local\bin` và thêm thư mục đó vào PATH của user.
+2. Mở PowerShell **mới**: `claude --version`.
+3. `claude` → chọn **Claude account with subscription** → trình duyệt mở trang đăng nhập → đăng nhập tài khoản
+   Claude Pro/Max → quay lại cửa sổ lệnh, thấy lời chào → `/exit`. Muốn dùng API key thay gói thì bỏ bước này,
+   đặt `ANTHROPIC_API_KEY` trong `.env`.
+4. `.env` của worker:
+   ```text
+   AWF_CLAUDE_CODE_AUTH=login
+   AWF_CLAUDE_CODE_BIN=C:\Users\<user>\.local\bin\claude.exe
+   ```
+   `AWF_CLAUDE_CODE_AUTH=login` **bắt buộc** khi `.env` có `ANTHROPIC_API_KEY`, kể cả key hết credit: thiếu dòng
+   này, engine dùng key.
+5. Khởi động lại worker. Trang **Workers** phải thấy `claude-code` và `claude-code-login`. Từ đó, form tạo project
+   tự gợi ý *Coding engine = Claude Code, Engine dùng cho = Mọi role*.
+
+**Codex (Windows), chi tiết:**
+
+1. Cài Node.js LTS (nodejs.org). Mở PowerShell mới: `node --version`.
+2. `npm i -g @openai/codex`, rồi `codex --version`.
+3. Gói ChatGPT: `codex login` → trình duyệt mở → đăng nhập tài khoản ChatGPT → cửa sổ lệnh báo đăng nhập xong.
+   Phiên được lưu trong `C:\Users\<user>\.codex`. Máy không mở được trình duyệt (server Linux): dùng
+   `codex login --device-auth` rồi nhập mã trên máy khác.
+4. `.env` của worker:
+   ```text
+   AWF_CODEX_AUTH=login
+   AWF_CODEX_BIN=C:\Users\<user>\AppData\Roaming\npm\codex.cmd
+   ```
+5. Windows: Codex chạy lệnh trong sandbox của Windows. Nên dùng Windows 11; máy công ty có thể chặn bước cài
+   sandbox lần đầu.
+6. Khởi động lại worker: phải thấy `codex` và `codex-login`.
+
+**Antigravity (Gemini), chi tiết:**
+
+1. Tải và cài Antigravity CLI theo antigravity.google/docs/getting-started. Mở cửa sổ lệnh mới: `agy --version`.
+2. Gói Google AI Pro/Ultra: chạy `agy` → đăng nhập bằng tài khoản Google của gói → thoát. Quota tính theo tài
+   khoản, chung với Antigravity bạn dùng trên máy cá nhân.
+3. `.env` của worker: `AWF_ANTIGRAVITY_BIN=<kết quả của where agy>`. Muốn ghim model:
+   `AWF_ANTIGRAVITY_MODEL=<tên model>`; không đặt thì Antigravity tự chọn.
+4. Khởi động lại worker: phải thấy `antigravity`.
+5. Lưu ý: Antigravity tự chọn mức suy luận, nên mục **Độ khó** và cổng duyệt effort không áp dụng cho nó.
+
+Gặp lỗi khi chạy: mở trang run → khối **Đang làm gì**, hoặc nút **Lỗi** ở đầu trang (nhật ký lỗi, có nút Sao
+chép), rồi tra bảng ở mục 19.
 
 #### Claude Code (`coding_engine: claude-code`)
 
@@ -634,15 +925,17 @@ Chuẩn bị máy worker:
 
 1. Cài Claude Code (code.claude.com). Lệnh `claude` phải có trên PATH, hoặc đặt `AWF_CLAUDE_CODE_BIN=<đường dẫn>`
    trong `.env`.
-2. Đặt `ANTHROPIC_API_KEY` trong `.env` của worker. Engine chạy ở chế độ `--bare`, chỉ dùng API key, **không dùng
-   gói đăng nhập Claude Pro/Max**. Chi phí tính vào tài khoản API.
-3. Khởi động lại worker. `awf doctor` và trang **Workers** phải thấy capability `claude-code` (và `llm-anthropic`).
-   Run dùng engine chỉ được giao cho máy có đủ hai capability này. Không có máy nào như vậy thì run bị từ chối
-   ngay khi tạo.
+2. Chọn cách trả tiền bằng `AWF_CLAUDE_CODE_AUTH` trong `.env` của worker:
+   - `api-key` (mặc định khi có `ANTHROPIC_API_KEY`): engine chạy `--bare`, chỉ dùng API key, chi phí tính vào
+     tài khoản API;
+   - `login` (mặc định khi không có key): engine dùng tài khoản đã đăng nhập bằng `claude` (gói Claude Pro/Max),
+     không nhận API key. Đăng nhập một lần bằng đúng tài khoản hệ điều hành chạy worker.
+3. Khởi động lại worker. `awf doctor` và trang **Workers** phải thấy capability `claude-code`. Run dùng engine chỉ
+   được giao cho máy có capability này. Không có máy nào như vậy thì run bị từ chối ngay khi tạo.
 
 Worker làm gì trong một job development:
 
-- Clone repo như bình thường, rồi chạy `claude --bare -p` trong thư mục đó, với cùng prompt và context mà runtime
+- Clone repo như bình thường, rồi chạy `claude -p` (thêm `--bare` ở chế độ `api-key`) trong thư mục đó, với cùng prompt và context mà runtime
   native sẽ nhận. Model và effort lấy từ `config/model-routing.yaml` (class `CODE_SPECIALIST`).
 - Engine chỉ có các tool Read/Edit/Write/Glob/Grep/Bash. Bash **chỉ chạy được** các lệnh build/test/lint đã cấu
   hình cho project và các lệnh git chỉ đọc. Lệnh khác, mạng, commit và push đều bị từ chối. Các lần bị từ chối
@@ -653,12 +946,11 @@ Worker làm gì trong một job development:
 - Engine xong việc thì **worker tự chạy lại build/test/lint**. Critic chấm trên kết quả đó, giống hệt runtime
   native. Engine báo "đã xong" mà code không build được thì task vẫn `COMPLETION_RULE_FAILED` và đi vào fix loop.
 - Worker tự commit và integrate. Engine tự commit thì job fail với `ENGINE_TOUCHED_GIT`.
-- Chi phí của agent run là ước tính `total_cost_usd` do Claude Code báo về.
+- Chi phí của agent run là ước tính `total_cost_usd` do Claude Code báo về (chế độ `login`: `0`, gói đã trả).
 
 Không áp dụng cho:
 
-- các role khác: analyst, architect, planner, reviewer, QA vẫn chạy native. Reviewer và QA cần trả về quyết định
-  có cấu trúc;
+- các role khác, trừ khi **Engine dùng cho = Mọi role**: analyst, architect, planner, reviewer, QA chạy native;
 - project `restricted`: engine không bao giờ gửi code ra model hosted;
 - chế độ `scripted`.
 
@@ -677,21 +969,26 @@ Chuẩn bị máy worker:
 
 1. Cài Node.js (bản LTS mới), rồi cài Codex CLI: `npm i -g @openai/codex`. Lệnh `codex` phải có trên PATH, hoặc đặt
    `AWF_CODEX_BIN=<đường dẫn>` trong `.env`.
-2. Đặt `OPENAI_API_KEY` trong `.env` của worker. Engine chỉ dùng API key (worker truyền key cho Codex qua
-   `CODEX_API_KEY`), **không dùng đăng nhập ChatGPT** đã lưu trên máy. Chi phí tính vào tài khoản API.
+2. Chọn cách trả tiền bằng `AWF_CODEX_AUTH` trong `.env` của worker:
+   - `api-key` (mặc định khi có `OPENAI_API_KEY`): worker truyền key cho Codex qua `CODEX_API_KEY`, kèm một
+     `CODEX_HOME` trống cho mỗi job. Chi phí tính vào tài khoản API;
+   - `login` (mặc định khi không có key): Codex dùng tài khoản ChatGPT (gói Plus/Pro) đã đăng nhập bằng
+     `codex login`, đọc từ `CODEX_HOME` của user chạy worker (mặc định `~/.codex`). Engine vẫn chạy
+     `--ignore-user-config --ignore-rules --ephemeral`, nên chỉ dùng phần đăng nhập, không dùng cấu hình hay lịch
+     sử của bạn. Chi phí ghi là 0.
 3. Windows: Codex chạy lệnh trong sandbox riêng của Windows. Nên dùng Windows 11; Windows 10 bản mới (1809 trở
    lên) chỉ được hỗ trợ ở mức "cố gắng". Một số máy công ty chặn bước cài sandbox. Linux/Jetson không cần gì thêm.
-4. Khởi động lại worker. `awf doctor` và trang **Workers** phải thấy capability `codex` và `llm-openai`. Run dùng
-   engine Codex chỉ được giao cho máy có đủ hai capability này.
+4. Khởi động lại worker. `awf doctor` và trang **Workers** phải thấy capability `codex` (thêm `codex-login` ở chế
+   độ `login`). Run dùng engine Codex chỉ được giao cho máy có capability này.
 
 Worker làm gì trong một job development:
 
 - Clone repo, rồi chạy `codex exec --json` trong thư mục đó. Prompt (role, quy tắc platform, task, context) đi qua
-  stdin. Model và effort lấy từ bảng `providers.openai`, class `CODE_SPECIALIST` (`gpt-6.1-sol`, effort high).
+  stdin. Model và effort lấy từ bảng `providers.openai`, class `CODE_SPECIALIST` (`gpt-6.1-sol`, effort medium).
 - Codex chạy mọi lệnh trong **sandbox của hệ điều hành** (`--sandbox workspace-write`): chỉ ghi được trong
   workspace, **không có mạng**, không có web search, `approval_policy=never` (không chờ ai duyệt).
-- Codex nhận `CODEX_HOME` trống riêng cho mỗi job cùng `--ignore-user-config --ignore-rules --ephemeral`: không
-  dùng đăng nhập, cấu hình, rule hay lịch sử của máy worker. Lệnh nó chạy chỉ thấy môi trường tối thiểu
+- Codex chạy với `--ignore-user-config --ignore-rules --ephemeral`: không dùng cấu hình, rule hay lịch sử của máy
+  worker. Ở chế độ `api-key`, mỗi job còn có `CODEX_HOME` trống riêng. Lệnh nó chạy chỉ thấy môi trường tối thiểu
   (`shell_environment_policy.inherit=core`), không thấy API key. Codex tự đọc `AGENTS.md` của repo (nếu có).
 - Engine xong việc thì **worker tự chạy lại build/test/lint**, Critic chấm trên kết quả đó. Engine tự commit thì
   job fail với `ENGINE_TOUCHED_GIT`.
@@ -699,8 +996,7 @@ Worker làm gì trong một job development:
 
 Khác Claude Code: Codex **không giới hạn lệnh nào được chạy** bên trong sandbox (Claude Code chỉ cho chạy đúng
 các lệnh build/test/lint đã cấu hình). Giới hạn của Codex là sandbox hệ điều hành: ghi trong workspace, không mạng.
-Một run Claude hoặc Gemini có bật engine Codex vẫn develop bằng Codex trên model OpenAI, nên máy cần cả key của
-nhà cung cấp chính lẫn `OPENAI_API_KEY`.
+Một run Claude hoặc Gemini có bật engine Codex vẫn develop bằng Codex trên model OpenAI.
 
 #### Antigravity CLI cho Gemini (`coding_engine: antigravity`)
 
@@ -812,13 +1108,14 @@ soát chặt, dùng `claude-code` hoặc `codex`.
 | Trang | Nội dung |
 |---|---|
 | Overview | card số liệu (run đang chạy, chờ duyệt, worker online, chi phí, task lỗi, project; card đổi màu khi cần bạn xử lý), yêu cầu đang chờ duyệt, run đang chạy (tiến độ, stage hiện tại, máy), run vừa kết thúc |
-| Projects | danh sách (project đã lưu trữ nằm trong mục *Archived projects*), tạo project, chi tiết project, bắt đầu run |
+| Projects | danh sách (project đã lưu trữ nằm trong mục *Archived projects*), tạo project (platform, engine, engine dùng cho được **gợi ý sẵn** theo các máy đang online), chi tiết project, bắt đầu run (máy, model, coding engine, **Engine dùng cho**, **Độ khó**; để trống = mặc định của project) |
 | Project → Settings | sửa tên, URL repository, base branch, lệnh build/test/lint, confidentiality, budget (để trống = không giới hạn), mô tả. Run đã bắt đầu giữ cấu hình lúc nó bắt đầu |
 | Project → Danger zone | project **chưa có run**: *Delete project* (xoá hẳn, audit vẫn ghi lại). Project **đã có run**: *Archive project* (ẩn khỏi danh sách, chặn run mới; run, artifact, audit vẫn xem được; *Restore project* để dùng lại). Run đang chạy phải huỷ trước khi lưu trữ |
-| Run | pipeline stage (iteration, trạng thái), bảng task (critic decision + verdict), approval chờ, artifact |
+| Run | pipeline stage (iteration, trạng thái), độ khó, bảng task có cột **Model · effort**, khối **Đang làm gì** khi run đang chạy (lần thử, tin mới nhất từ worker như model đang thử lại, lỗi của lần thử trước kèm gợi ý sửa), bảng task (critic decision + verdict), approval chờ, artifact |
 | Task (click dòng) | tiêu chí chấp nhận, feedback, agent run (model, route reason, token, chi phí, critic findings, tool calls), log job |
 | Artifact (click dòng) | nội dung, checksum, quan hệ trace, impact analysis |
-| Approvals | hàng đợi duyệt + lịch sử |
+| Approvals | hàng đợi duyệt + lịch sử; `approve_effort` ghi rõ task, model và effort xin dùng |
+| Lỗi (nút ở đầu trang) | nhật ký lỗi của trình duyệt này: thời gian, trang, nội dung đầy đủ; Sao chép từng lỗi hoặc tất cả; Xoá hết |
 | Workers | platform, capability, tải, heartbeat |
 | Agents | KPI theo role: số run, success, retry, critic rejection, latency, chi phí |
 | Audit | toàn bộ sự kiện |
@@ -889,10 +1186,23 @@ có `on_changes_required: {goto: development, max_iterations: N}` sẽ tăng ite
 findings và report. Quá `max_iterations` → run `FAILED` với lý do rõ ràng.
 
 **Retry task do Critic:** output thiếu section, JSON sai schema, build/test fail, không có thay đổi…
-→ `CHANGES_REQUIRED` → task chạy lại với danh sách lỗi. Critic `BLOCK` (secret trong output, liên tục
+→ `CHANGES_REQUIRED` → task chạy lại với danh sách lỗi. Critic `BLOCK` (khoá thật trong output, liên tục
 vượt quyền) → dừng run và chờ người.
 
-**Retry thủ công:** `POST /api/v1/tasks/{id}/retry` (task `FAILED` → `READY`, run tiếp tục).
+**Secret trong diff:** Critic đọc diff theo từng dòng.
+
+| Trong diff | Kết quả |
+|---|---|
+| Dòng **bị xoá** có mật khẩu (ví dụ gỡ `AdminPassword` khỏi `appsettings.json`) | Bỏ qua: đó là việc sửa lỗi, không phải rò rỉ |
+| Mật khẩu mẫu trong dấu nháy, ở **file test** (`tests/`, `*Tests.cs`, `test_*.py`…) | Ghi chú `MINOR`, task vẫn qua |
+| Mật khẩu hoặc token trong dấu nháy, ở **code chạy thật** | `MAJOR`: task được gửi lại, kèm yêu cầu đọc giá trị từ cấu hình hoặc biến môi trường |
+| Khoá có định dạng thật (`sk-ant-…`, `AIza…`, `ghp_…`, private key) hoặc giá trị secret của máy | `BLOCK`: run dừng |
+
+Trong artifact và log, khoá thật hiện thành `[REDACTED]`, giá trị trong dấu nháy hiện thành `[REDACTED-VALUE]`.
+
+**Chạy lại run đã fail:** trang run có nút **Chạy lại run**. Task đã fail chạy lại, rồi tới các task bị huỷ
+theo nó. Các task đã xong giữ nguyên kết quả và code đã tích hợp. API: `POST /api/v1/workflow-runs/{id}/retry`,
+hoặc `POST /api/v1/tasks/{id}/retry` cho một task. Run đã **huỷ** (Cancel) thì không chạy lại được.
 **Huỷ:** `POST /api/v1/workflow-runs/{id}/cancel`.
 
 ### Thông báo và duyệt từ điện thoại (Telegram, WhatsApp, Zalo)
@@ -978,8 +1288,14 @@ git push origin factory/awf/run-0af3d47f:refs/heads/feature/health-endpoint
 ```
 
 Artifact `source_patch` (`delivery/patch.patch`) áp dụng được bằng `git apply`. Artifact `pull_request`
-chứa nhánh nguồn/đích, diffstat, danh sách commit, trace artifact. Merge vào nhánh protected **luôn** do
-người thực hiện (policy level 2).
+chứa nhánh nguồn/đích, diffstat, danh sách commit, trace artifact.
+
+Merge vào nhánh chính:
+
+- **Repo chung trên máy trung tâm** (mục 5a): sau khi bạn duyệt `approve_merge`, stage *Merge into the base
+  branch* fast-forward `main`. Trên PC: `git pull factory main`.
+- **Repo ở nơi khác** (GitHub...): stage đó chỉ ghi "merge it yourself". Merge vẫn do bạn tự làm, qua PR (policy
+  level 2).
 
 ## 9b. Quy trình viết content (`content-production`)
 
@@ -1235,6 +1551,7 @@ OpenAPI đầy đủ: `http://<host>:8000/docs`.
 | POST | `/workflow-runs/{id}/reassign` | `{worker}` chuyển run sang máy đó; `{}` để orchestrator chọn lại |
 | POST | `/workflow-runs/{id}/cancel` | huỷ |
 | GET | `/workflow-runs/{id}/tasks`, `/tasks/{id}` | task, agent run, job, approval, artifact |
+| POST | `/workflow-runs/{id}/retry` | chạy lại run FAILED (task fail và các task bị huỷ theo nó) |
 | POST | `/tasks/{id}/retry` | retry task FAILED |
 | GET | `/jobs/{id}`, `/jobs/{id}/logs` | job + log worker |
 | GET | `/projects/{id}/artifacts?run_id=&type=` | artifact |
@@ -1251,7 +1568,7 @@ OpenAPI đầy đủ: `http://<host>:8000/docs`.
 ## 18. Kiểm thử nền tảng
 
 ```powershell
-.\.venv\Scripts\python -m pytest -q -p no:logging            # toàn bộ (236 test)
+.\.venv\Scripts\python -m pytest -q -p no:logging            # toàn bộ (276 test)
 .\.venv\Scripts\python -m pytest tests/unit -q                # state machine, workflow, policy, router, critic, redaction
 .\.venv\Scripts\python -m pytest tests/integration -q         # giao thức worker, auth, routing, các kịch bản lỗi
 .\.venv\Scripts\python -m pytest tests/e2e -q                 # workflow đầy đủ trên git repo thật + fix loop
@@ -1283,10 +1600,31 @@ test fail, critic block, approval reject, duplicate event, cancel, retry thủ c
 | Developer fail `MISSING_ACCEPTANCE_EVIDENCE` | Agent không chạy `build.run`/`test.run`, hoặc lệnh chưa cấu hình. |
 | `COMPLETION_RULE_FAILED` | Build/test thật sự fail — xem log job và `test_evidence`. |
 | `NO_CHANGES` | Developer không tạo thay đổi nào (thường do `fs.replace` không khớp). |
-| `critic blocked: ... credential-like material` | Diff/output chứa secret. Gỡ secret khỏi repo/thay đổi, dùng biến môi trường. |
+| `critic blocked: ... credential-like material in <file>` | Diff thêm một khoá có định dạng thật vào `<file>`. Gỡ khoá khỏi repo, dùng biến môi trường, rồi bấm **Chạy lại run**. Bản cũ (trước 29/10/2026) chặn cả việc xoá mật khẩu cũ và mật khẩu mẫu trong test: cập nhật máy trung tâm rồi bấm **Chạy lại run**. |
+| Chạy lại run thì task báo `[MAJOR/NO_CHANGES] task requires source changes but none were committed` | Lần chạy trước của task đã đưa code vào nhánh run, nên lần này không còn gì để sửa. Từ 29/10/2026, platform tính phần code đó là thay đổi của task (ghi chú `CHANGES_FROM_EARLIER_ATTEMPT`). Cập nhật máy trung tâm rồi bấm **Chạy lại run**. |
+| `awf doctor` báo `.env ... older than .env.example` | `.env` tạo từ bản cũ, thiếu các mục mới. Chạy `awf env upgrade` (hoặc bootstrap lại): mọi giá trị giữ nguyên, bản cũ lưu ở `.env.bak-*`. |
+| Đăng nhập dashboard báo **Token không đúng** dù đã dán `AWF_API_TOKEN` | (1) Chỉ sao chép phần sau `AWF_API_TOKEN=`; dấu nháy và khoảng trắng hai đầu giờ được bỏ qua. (2) `.env` đã đổi (chạy bootstrap `--force`, sửa tay) sau khi máy trung tâm khởi động: chạy `awf doctor` trên máy trung tâm; nếu nó báo `runs with another AWF_API_TOKEN`, khởi động lại máy trung tâm. (3) Không cần gõ token: trên máy trung tâm chạy `awf open --print-only`, mở link in ra trên máy của bạn trong vòng 2 phút. |
+| `control plane factory... not reachable now (UnsupportedProtocol)` | `AWF_CONTROL_URL` trong `.env` của worker thiếu `https://`. Chạy lại bootstrap với `--control-url https://...`: từ 30/10/2026, bootstrap cập nhật giá trị này trong `.env` có sẵn, thay vì giữ giá trị cũ. |
+| Mirror báo `rejected` / `fetch first` | Ai đó đã push thẳng lên GitHub. Trên PC: `git pull <github> main`, rồi `git push factory main`. Mirror tự thử lại sau 5 phút, hoặc bấm **Đẩy ngay**. |
+| Mirror báo `401` / `403` / `Authentication failed` | `AWF_MIRROR_TOKEN` trên máy trung tâm thiếu, hết hạn hoặc không có quyền *Contents: write* với repo đó. Sửa `.env` rồi khởi động lại. |
+| Release báo `conflict in: …` | `main` có hotfix chạm cùng chỗ với `develop`. Merge trên PC theo lệnh dashboard in ra, rồi push `main` lên factory. |
+| `reference .awf-refs/<tên>: NOT AVAILABLE` trong log job | URL hoặc nhánh của repo tham khảo sai, hoặc worker không có quyền đọc repo đó. Repo trên GitHub cần worker tự có quyền (SSH key hoặc credential của máy đó). |
+| Run fail, các task còn lại `CANCELLED` | Bấm **Chạy lại run** trên trang run: task fail chạy lại, các task bị huỷ chạy tiếp. |
 | `INTEGRATION_CONFLICT` | Hai task song song sửa cùng chỗ; Planner nên đặt `depends_on`. |
 | `no model available for class LOCAL_PRIVATE` | Project `restricted`; chưa có model cục bộ. |
 | `model provider rejected the request` | Thiếu/sai `ANTHROPIC_API_KEY` / `GEMINI_API_KEY` trên worker. |
+| `no credit or quota left on the <nhà cung cấp> API account` | Tài khoản API hết credit (Claude: "credit balance is too low"), hết quota ngày, hoặc key free tier không được dùng model đó (Gemini: `limit: 0`, thường gặp với `gemini-4-argon`). Job fail ngay, không thử lại. Nạp credit hoặc bật billing cho key; gói Pro/Plus **không** trả tiền cho API key. Hoặc chạy cả run bằng gói (mục 6, "Chạy cả run bằng gói Pro"). |
+| Task đứng ở `APPROVAL_REQUIRED`, có yêu cầu `approve_effort` | Task sắp chạy với effort high/xhigh (run *Khó*/*Rất khó*, hoặc task bị trả về rồi tự leo mức). Duyệt để chạy đúng mức; từ chối để chạy ở medium (mục 6, "Model và effort cho từng role"). |
+| Không kịp đọc lỗi trên dashboard | Lỗi dưới form giờ được giữ tới khi bạn bấm ×. Mọi lỗi còn nằm trong **nhật ký lỗi**: nút **Lỗi** ở đầu trang, mới nhất ở trên, có nút **Sao chép** và **Chép tất cả**. |
+| Start run báo `has no 'main' branch yet: push your code first` | Repo trên máy trung tâm còn trống: `git push factory main` từ PC (mục 5a). |
+| `git push factory` hỏi mật khẩu, hoặc báo `401` | Tên người dùng tuỳ ý, mật khẩu là token ở mục **Git remote** của trang project. Token đã đổi thì xoá mật khẩu cũ trong Credential Manager của Windows (mục `git:https://<máy trung tâm>`). |
+| Worker báo `403 ... workers may only push awf/* branches` | Worker cố ghi một nhánh khác `awf/*`. Chỉ job merge (sau khi duyệt) mới được ghi `main`. Nếu gặp ở job thường, hãy báo lỗi kèm log job. |
+| Task "Resolve conflict: …" xuất hiện trong run | Hai task, hoặc run và `main`, cùng sửa một chỗ. Agent đang giải. Nếu nó không giải được, bạn nhận yêu cầu `resolve_conflict` kèm lệnh (mục 5a). |
+| `after rebasing onto the latest main ... fails` | Một thay đổi bạn push lên `main` trong lúc run chạy làm hỏng build/test của run. Sửa trên `main`, hoặc chạy lại run. |
+| Run đứng ở 0%, stage đầu `active` rất lâu | Mở trang run, xem khối **Đang làm gì**: nó hiện lần thử của task, tin mới nhất từ worker (ví dụ `[model] Gemini API 503 ... high demand; retrying in 4s`) và lỗi của lần thử trước. |
+| `... did not answer within 240s (model busy or overloaded)` / `high demand` / `no time left for another attempt` | Model đang quá tải, không trả lời. Mỗi request chờ tối đa 240 giây; mọi lần thử lại nằm trong giới hạn thời gian của agent (mặc định 900 giây), rồi job được xếp chạy lại. Lặp lại nhiều lần: đổi model/nhà cung cấp, hoặc chờ hãng hết quá tải. |
+| `engine result rejected: ...` | Engine chạy một role chỉ đọc (Engine dùng cho = Mọi role) nhưng khối `awf-result` thiếu hoặc sai contract, cả sau lần làm lại. Job được chạy lại; lặp lại thì dùng engine hoặc model khác cho run đó. |
+| Engine Claude Code ở chế độ `login` báo `Not logged in` / `Invalid API key` | Chưa đăng nhập `claude` bằng đúng tài khoản hệ điều hành chạy worker; hoặc thiếu `AWF_CLAUDE_CODE_AUTH=login` nên engine vẫn dùng API key trong `.env`. |
 | Tạo run lỗi `missing llm-google` (hoặc `llm-anthropic`) | Không máy nào có key của nhà cung cấp đó: đặt key trong `.env` của worker rồi khởi động lại worker. |
 | Tạo run lỗi `missing llm-qwen` / `llm-kimi` / `llm-deepseek` / `llm-minimax` | Không máy nào có `DASHSCOPE_API_KEY` / `MOONSHOT_API_KEY` / `DEEPSEEK_API_KEY` / `MINIMAX_API_KEY` (mục 6). |
 | Tạo run lỗi `missing antigravity` / `qwen-code` / `kimi-code` / `deepseek-harness` / `minimax-code` | Chưa cài CLI tương ứng (`agy`, `qwen`, `kimi`, `dsh`, `mcode`) trên worker, hoặc chưa khởi động lại worker sau khi cài (mục 6). |
@@ -1297,7 +1635,8 @@ test fail, critic block, approval reject, duplicate event, cancel, retry thủ c
 | Tạo run lỗi `missing llm-openai` | Không máy nào có `OPENAI_API_KEY`: đặt key trong `.env` của worker rồi khởi động lại worker (mục 6). |
 | Tạo run lỗi `missing codex` | Run/project chọn engine Codex nhưng không máy nào có lệnh `codex` (`npm i -g @openai/codex`) hoặc `AWF_CODEX_BIN`. |
 | `codex: ... Incorrect API key` / `insufficient_quota` | Sai `OPENAI_API_KEY` hoặc hết credit OpenAI; không retry. |
-| Tạo run lỗi `missing claude-code` | Run/project chọn engine Claude Code nhưng không máy nào có `claude` trên PATH (hoặc `AWF_CLAUDE_CODE_BIN`) và `ANTHROPIC_API_KEY`. Cài Claude Code trên worker rồi khởi động lại worker (mục 6). |
+| Tạo run lỗi `missing claude-code` | Run/project chọn engine Claude Code nhưng không máy nào có `claude` trên PATH (hoặc `AWF_CLAUDE_CODE_BIN`). Cài Claude Code trên worker, đăng nhập hoặc đặt `ANTHROPIC_API_KEY`, rồi khởi động lại worker (mục 6). |
+| Tạo run lỗi `engine scope 'all' needs a coding engine` | Đã chọn **Engine dùng cho = Mọi role** mà **Coding engine** vẫn là Native. Chọn Claude Code hoặc Antigravity. |
 | `claude-code error_max_turns` / `timed out` | Task quá lớn so với `max_turns`/timeout của contract Developer; chia nhỏ objective hoặc tăng `timeout_policy` trong `agents/contracts/engineering.developer.yaml`. |
 | `ENGINE_TOUCHED_GIT` | Engine tự commit hoặc đổi nhánh; chỉ platform được commit. Không retry: xem log job. |
 | `git push ... rejected` vào repo cục bộ | Không đẩy vào nhánh đang checkout; dùng bare mirror. |
@@ -1651,7 +1990,7 @@ bootstrap:
 administrator** (bằng chính tài khoản Windows sẽ chạy worker, tài khoản đó phải là admin), rồi:
 
 ```powershell
-cd D:\src\ai-work-factory
+cd D:\src\ai-workspace\06_Repositories\ndev-repos\ai-work-factory
 .\scripts\install-task.ps1 -AtStartup
 ```
 
@@ -1701,7 +2040,7 @@ Luôn cùng một quy trình:
 
 ```bash
 git pull
-scripts/bootstrap.sh          # Windows: .\scripts\bootstrap.ps1 — cài đúng lock mới, giữ nguyên .env
+scripts/bootstrap.sh          # Windows: .\scripts\bootstrap.ps1 — cài đúng lock mới; .env giữ giá trị, lấy bố cục mới
 .venv/bin/awf start           # máy trung tâm tự chạy migration mới (dữ liệu được giữ)
 ```
 
@@ -1840,14 +2179,16 @@ Factory gọi API bằng `ANTHROPIC_API_KEY` / `GEMINI_API_KEY` trong `.env` c�
 |---|---|---|
 | Factory, Claude | Credit của API key (Anthropic Console) | Không, nếu app Claude/Claude Code đăng nhập bằng gói Pro/Max: gói thuê bao và API là hai nguồn riêng |
 | Factory, Gemini | Key từ AI Studio / Google Cloud | Antigravity dùng quota tài khoản Google riêng; chỉ chung khi dùng cùng key hoặc cùng project Google Cloud |
-| Factory, ChatGPT / engine Codex | Credit của API key (platform.openai.com) | Không: gói ChatGPT Plus/Pro và OpenAI API là hai nguồn riêng; engine Codex chỉ dùng API key, không dùng đăng nhập ChatGPT trên máy |
+| Factory, ChatGPT | Credit của API key (platform.openai.com) | Không: gói ChatGPT Plus/Pro và OpenAI API là hai nguồn riêng |
+| Engine Codex (mục 6) | `api-key`: credit API. `login`: gói ChatGPT Plus/Pro đã `codex login` | `login`: **có**, chung lượt dùng với Codex bạn dùng trên máy cùng tài khoản |
 | Engine Antigravity (Gemini) | Quota gói Google AI Pro/Ultra nếu `agy` đăng nhập bằng tài khoản Google; credit API nếu dùng API key | **Có**, khi đăng nhập Google: chung quota với Antigravity bạn dùng trên máy cá nhân cùng tài khoản |
 | Factory, Qwen / Kimi / DeepSeek / MiniMax | Số dư API của từng hãng | Không: API key riêng. Engine Kimi Code dùng API key Kimi đã `/login`; engine MiniMax Code dùng tài khoản `mcode login` hoặc key đã lưu |
-| Factory, engine Claude Code (mục 6) | Credit của API key, như dòng Claude ở trên | Không: engine chạy `--bare`, chỉ dùng API key, không dùng gói đăng nhập của app Claude Code |
+| Factory, engine Claude Code (mục 6) | `api-key`: credit của API key, như dòng Claude ở trên. `login`: gói Claude Pro/Max đã đăng nhập bằng `claude` | `api-key`: không. `login`: **có**, chung lượt dùng với Claude Code bạn dùng trên máy cùng tài khoản |
 
 - App local dùng **cùng API key / cùng tổ chức** trên Console thì hai bên chung credit và chung rate limit. Dùng
-  nặng cùng lúc có thể bị giới hạn tốc độ. Factory tự thử lại (SDK Claude thử 4 lần, Gemini thử lại khi gặp
-  429/5xx, job lỗi tạm thời được chạy lại); app local thì có thể chậm hoặc báo lỗi.
+  nặng cùng lúc có thể bị giới hạn tốc độ. Factory tự thử lại (tối đa 4 lần mỗi request khi gặp 429/5xx hoặc
+  quá 240 giây không trả lời, luôn trong giới hạn thời gian của agent; job lỗi tạm thời được chạy lại); app local
+  thì có thể chậm hoặc báo lỗi.
 - **Hết hẳn credit API:** provider từ chối, factory coi là lỗi không thử lại được, nên job **fail ngay**, không
   đứng chờ. Nạp credit rồi chạy lại. `budget_usd` của project là ngân sách **cộng dồn cho mọi run** của project: khi còn ít, router tự hạ xuống model rẻ hơn (mục 6).
 - Worker clone repo vào `var/workspaces/<job_id>` và xoá sau khi xong. Nó **không động vào thư mục repo** bạn

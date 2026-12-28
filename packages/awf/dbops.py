@@ -15,6 +15,8 @@ from urllib.parse import unquote
 from sqlalchemy import DateTime, Integer, create_engine, func, inspect, select, text
 from sqlalchemy.engine import make_url
 
+from awf.proc import NO_WINDOW
+
 BACKUP_PATTERNS = ("awf-*.db", "awf-*.dump")
 
 
@@ -80,7 +82,7 @@ def backup_postgres(url: str, target_dir: Path, keep: int) -> Path:
     target = target_dir / f"awf-{_stamp()}.dump"
     args, env = libpq_env(url)
     done = subprocess.run([pg_dump, "--format=custom", "--no-owner", "--file", str(target), *args],
-                          env=env, capture_output=True, text=True)
+                          env=env, capture_output=True, text=True, **NO_WINDOW)
     if done.returncode != 0:
         target.unlink(missing_ok=True)
         raise RuntimeError(f"pg_dump failed: {done.stderr.strip()[-1000:]}")
@@ -97,7 +99,7 @@ def restore_postgres(url: str, dump: Path) -> None:
         raise ValueError(f"no backup file at {dump}")
     args, env = libpq_env(url)
     done = subprocess.run([pg_restore, "--clean", "--if-exists", "--no-owner", "--single-transaction", *args,
-                           str(dump)], env=env, capture_output=True, text=True)
+                           str(dump)], env=env, capture_output=True, text=True, **NO_WINDOW)
     if done.returncode != 0:
         raise RuntimeError(f"pg_restore failed: {done.stderr.strip()[-1500:]}")
 
@@ -167,3 +169,21 @@ def import_sqlite(source_url: str, target_url: str, batch: int = 500, log=print)
         source.dispose()
         target.dispose()
     return copied
+
+
+def backup_git(git_root: Path, target_dir: Path, keep: int) -> list[Path]:
+    """Hosted repositories (ADR-016) as git bundles: one file per repository, every branch, restorable with
+    `git clone --bare <bundle> <git root>/<slug>.git`."""
+    from awf.tool_sdk.command import git
+
+    written = []
+    for repo in sorted(git_root.glob("*.git")) if git_root.is_dir() else []:
+        if not git(["for-each-ref", "--count=1", "refs/heads"], repo, check=False).stdout.strip():
+            continue  # nothing pushed yet
+        slug = repo.name[:-4]
+        target = target_dir / f"git-{slug}-{_stamp()}.bundle"
+        target_dir.mkdir(parents=True, exist_ok=True)
+        git(["bundle", "create", "--quiet", str(target), "--all"], repo, timeout=1800)
+        _rotate(target_dir, f"git-{slug}-*.bundle", keep)
+        written.append(target)
+    return written
